@@ -26,6 +26,24 @@ EXPECTED_SHA256 = "ff9c64bde2392ba9b8ff94e6611ba52289172d77a2c0f9448160f707c1c05
 EXPECTED_BYTES = 175779
 
 
+def jpeg_size(data: bytes) -> tuple[int, int]:
+    """Read width and height from a JPEG start-of-frame segment."""
+    if data[:2] != b"\xff\xd8":
+        raise ValueError("entry.jpg is not a JPEG")
+    pos = 2
+    while pos + 4 <= len(data):
+        if data[pos] != 0xFF:
+            raise ValueError("entry.jpg has a broken JPEG marker")
+        marker = data[pos + 1]
+        length = int.from_bytes(data[pos + 2 : pos + 4], "big")
+        if marker in (0xC0, 0xC1, 0xC2):
+            height = int.from_bytes(data[pos + 5 : pos + 7], "big")
+            width = int.from_bytes(data[pos + 7 : pos + 9], "big")
+            return width, height
+        pos += 2 + length
+    raise ValueError("entry.jpg has no JPEG frame segment")
+
+
 def main() -> int:
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     out_path = os.path.join(out_dir, "entry.png")
@@ -37,6 +55,17 @@ def main() -> int:
         return 1
     if hashlib.sha256(data).hexdigest() != EXPECTED_SHA256:
         print("entry.jpg sha256 mismatch", file=sys.stderr)
+        return 1
+    try:
+        width, height = jpeg_size(data)
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    if (width, height) != (1024, 1024):
+        print(f"entry.jpg is {width}x{height}, expected 1024x1024", file=sys.stderr)
+        return 1
+    if len(data) > 1048576:
+        print("entry.jpg is over the 1 MiB gate", file=sys.stderr)
         return 1
     shutil.copyfile(SOURCE, out_path)
     print(f"wrote {out_path} ({len(data)} bytes)")
